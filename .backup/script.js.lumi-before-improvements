@@ -1,0 +1,1688 @@
+const app = document.getElementById("app");
+
+const STORAGE_KEYS = {
+  userProfile: "lumiUserProfile",
+  companionProfile: "lumiCompanionProfile",
+  contacts: "lumiTrustedContacts",
+  preferences: "lumiPreferences",
+  activeJourney: "lumiActiveJourney",
+  onboarding: "lumiOnboardingComplete",
+  feedback: "safewalkFeedback",
+};
+
+/**
+ * @typedef {"calm" | "nervous" | "uneasy" | "urgent"} EmotionalState
+ * @typedef {"planning" | "active" | "missed-check-in" | "arrived" | "cancelled"} JourneyStatus
+ * @typedef {"granted" | "denied" | "prompt" | "unavailable"} PermissionStatus
+ * @typedef {{ name: string }} UserProfile
+ * @typedef {{ name: string, style: "Quiet company" | "Gentle check-ins" | "Chat with me", voice: string }} CompanionProfile
+ * @typedef {{ id: string, name: string, phone: string, isPrimary: boolean, alerts: { journeyUpdates: boolean, missedCheckIns: boolean, emergencyAlerts: boolean } }} TrustedContact
+ * @typedef {{ id: string, destination: string, transportMode: string, companionStyle: string, checkInFrequency: string, shareUpdates: boolean, contactId: string, startTime: number, endTime: number, status: JourneyStatus, missedPromptStep: number, lastCheckInAt: number }} Journey
+ * @typedef {{ id: string, journeyId: string, dueAt: number, status: "pending" | "answered" | "missed" }} CheckIn
+ * @typedef {{ id: string, type: string, status: "prepared" | "demo-only" | "failed" | "sent", createdAt: number, message: string }} SafetyAlert
+ * @typedef {{ theme: "system" | "light" | "dark", quietMode: boolean, checkInFrequency: string, largeText: boolean, highContrast: boolean, reducedMotion: boolean, haptics: boolean, discreetMode: boolean, instantEmergencyActions: boolean }} UserPreferences
+ */
+
+const mockPermissions = {
+  location: "prompt",
+  notifications: "prompt",
+  contacts: "unavailable",
+  backgroundLocation: "unavailable",
+};
+
+const defaultUserProfile = {
+  name: "Maya",
+};
+
+const defaultCompanionProfile = {
+  name: "Lumi",
+  style: "Gentle check-ins",
+  voice: "Warm calm voice",
+};
+
+const defaultPreferences = {
+  theme: "system",
+  quietMode: false,
+  checkInFrequency: "10",
+  largeText: false,
+  highContrast: false,
+  reducedMotion: false,
+  haptics: true,
+  discreetMode: false,
+  instantEmergencyActions: false,
+};
+
+const journeyMessages = [
+  "Okay, I’m with you. Let’s get you there safely.",
+  "You’re making good progress.",
+  "I’m still here.",
+  "Take your time. I’m staying with you.",
+  "Just a little further. We’ve got this.",
+];
+
+const groundingMessages = [
+  "There’s nothing you need to solve right this second.",
+  "Let’s take this one moment at a time.",
+  "Notice where your feet are.",
+  "Take one slow breath. No need to force it.",
+  "I’m staying here with you.",
+];
+
+const state = {
+  view: "home",
+  previousView: "home",
+  userProfile: { ...defaultUserProfile },
+  companionProfile: { ...defaultCompanionProfile },
+  preferences: { ...defaultPreferences },
+  contacts: [],
+  activeJourney: null,
+  emotionalState: "calm",
+  onboardingComplete: false,
+  journeyDraft: {
+    destination: "",
+    minutes: "20",
+    transportMode: "Walking",
+    contactId: "",
+    shareUpdates: false,
+    companionStyle: "Gentle check-ins",
+    checkInFrequency: "10",
+  },
+  contactMessage: "",
+  journeyMessage: "",
+  stayMode: "quiet",
+  stayMessageIndex: 0,
+  chatMessages: [
+    { from: "lumi", text: "I’m here with you. Would you like some company?" },
+  ],
+  safetyStatus: "Demo only. No real emergency messages, calls, or live location sharing are connected.",
+  emergencyMessage: "Choose the help you need right now.",
+  pendingEmergencyAction: null,
+  feedbackMessage: "",
+  testerMessage: "",
+  showContactForm: false,
+};
+
+let journeyTimerId;
+let checkInTimerId;
+
+loadState();
+applyPreferenceClasses();
+render();
+startJourneyTicker();
+
+app.addEventListener("click", function (event) {
+  const action = event.target.closest("[data-action]");
+
+  if (!action) {
+    return;
+  }
+
+  const actionName = action.dataset.action;
+
+  if (actionName === "nav") {
+    setView(action.dataset.view);
+  }
+
+  if (actionName === "complete-onboarding") {
+    state.onboardingComplete = true;
+    saveOnboarding();
+    setView("home");
+  }
+
+  if (actionName === "set-emotion") {
+    state.emotionalState = action.dataset.emotion;
+    if (state.emotionalState === "uneasy" || state.emotionalState === "urgent") {
+      state.view = "uneasy";
+    }
+    vibrateBriefly();
+    render();
+  }
+
+  if (actionName === "journey-setup") {
+    setView("journey");
+  }
+
+  if (actionName === "start-journey") {
+    startJourney();
+  }
+
+  if (actionName === "end-journey") {
+    endJourney("cancelled");
+  }
+
+  if (actionName === "safe-arrival") {
+    confirmArrival();
+  }
+
+  if (actionName === "plan-another") {
+    resetJourneyDraft();
+    setView("journey");
+  }
+
+  if (actionName === "check-in-response") {
+    handleCheckInResponse(action.dataset.response);
+  }
+
+  if (actionName === "missed-check-in") {
+    state.activeJourney.missedPromptStep = Number(action.dataset.step);
+    saveActiveJourney();
+    render();
+  }
+
+  if (actionName === "stay-with-me") {
+    state.stayMode = action.dataset.mode || "quiet";
+    state.stayMessageIndex = 0;
+    setView("stay");
+  }
+
+  if (actionName === "cycle-grounding") {
+    state.stayMessageIndex = (state.stayMessageIndex + 1) % groundingMessages.length;
+    render();
+  }
+
+  if (actionName === "uneasy") {
+    state.emotionalState = "uneasy";
+    setView("uneasy");
+  }
+
+  if (actionName === "discreet-mode") {
+    state.preferences.discreetMode = !state.preferences.discreetMode;
+    savePreferences();
+    render();
+  }
+
+  if (actionName === "quick-safety") {
+    handleQuickSafety(action.dataset.type);
+  }
+
+  if (actionName === "open-emergency") {
+    state.previousView = state.view;
+    state.pendingEmergencyAction = null;
+    state.emergencyMessage = "Choose the help you need right now.";
+    setView("emergency");
+  }
+
+  if (actionName === "emergency-action") {
+    prepareEmergencyAction(action.dataset.type);
+  }
+
+  if (actionName === "confirm-emergency") {
+    executeEmergencyAction();
+  }
+
+  if (actionName === "cancel-emergency") {
+    state.pendingEmergencyAction = null;
+    state.emergencyMessage = "Choose the help you need right now.";
+    render();
+  }
+
+  if (actionName === "close-emergency") {
+    setView(state.activeJourney ? "journeyActive" : state.previousView || "home");
+  }
+
+  if (actionName === "show-contact-form") {
+    state.showContactForm = true;
+    state.contactMessage = "";
+    render();
+  }
+
+  if (actionName === "save-contact") {
+    const form = app.querySelector("#contactForm");
+
+    if (form) {
+      saveContactFromForm(new FormData(form));
+    }
+  }
+
+  if (actionName === "edit-contact") {
+    const contact = findContact(action.dataset.id);
+    if (contact) {
+      state.showContactForm = true;
+      render();
+      requestAnimationFrame(function () {
+        fillContactForm(contact);
+      });
+    }
+  }
+
+  if (actionName === "remove-contact") {
+    removeContact(action.dataset.id);
+  }
+
+  if (actionName === "primary-contact") {
+    setPrimaryContact(action.dataset.id);
+  }
+
+  if (actionName === "chat-reply") {
+    addChatReply(action.dataset.reply);
+  }
+
+  if (actionName === "save-feedback") {
+    saveFeedback(action.dataset.feedback);
+  }
+
+  if (actionName === "export-feedback") {
+    exportFeedback();
+  }
+
+  if (actionName === "reset-demo") {
+    resetDemoData();
+  }
+});
+
+app.addEventListener("input", function (event) {
+  const field = event.target;
+
+  if (field.matches("[data-draft]")) {
+    const key = field.dataset.draft;
+    state.journeyDraft[key] = field.type === "checkbox" ? field.checked : field.value;
+    renderDraftOnlyState(field);
+    updateJourneyStartAvailability();
+  }
+
+  if (field.matches("[data-setting]")) {
+    const key = field.dataset.setting;
+    state.preferences[key] = field.type === "checkbox" ? field.checked : field.value;
+    savePreferences();
+    applyPreferenceClasses();
+    render();
+  }
+
+  if (field.matches("[data-profile]")) {
+    const key = field.dataset.profile;
+    state.userProfile[key] = field.value;
+    saveUserProfile();
+  }
+
+  if (field.matches("[data-companion]")) {
+    const key = field.dataset.companion;
+    state.companionProfile[key] = field.value;
+    saveCompanionProfile();
+  }
+});
+
+app.addEventListener("submit", function (event) {
+  if (event.target.id !== "contactForm") {
+    return;
+  }
+
+  event.preventDefault();
+  saveContactFromForm(new FormData(event.target));
+});
+
+function setView(view) {
+  state.previousView = state.view;
+  state.view = view;
+
+  if (view === "journey" && state.activeJourney) {
+    state.view = "journeyActive";
+  }
+
+  render();
+  focusCurrentHeading();
+}
+
+function render() {
+  applyPreferenceClasses();
+
+  if (!state.onboardingComplete) {
+    app.innerHTML = renderOnboarding();
+    return;
+  }
+
+  app.innerHTML = `
+    ${renderHeader()}
+    <div class="screen-shell">
+      ${renderCurrentView()}
+    </div>
+    ${renderPersistentSafety()}
+    ${renderBottomNav()}
+  `;
+}
+
+function renderCurrentView() {
+  if (state.view === "journeyActive" && !state.activeJourney) {
+    state.view = "journey";
+  }
+
+  const views = {
+    home: renderHome,
+    journey: renderJourneySetup,
+    journeyActive: renderActiveJourney,
+    arrived: renderArrived,
+    uneasy: renderUneasyMode,
+    stay: renderStayWithMe,
+    lumi: renderLumiChat,
+    contacts: renderContacts,
+    settings: renderSettings,
+    emergency: renderEmergency,
+  };
+
+  return (views[state.view] || renderHome)();
+}
+
+function renderHeader() {
+  const urgentClass = state.emotionalState === "urgent" ? "urgent" : "";
+  return `
+    <header class="app-header ${urgentClass}">
+      <button class="brand-button" type="button" data-action="nav" data-view="home" aria-label="Go home">
+        ${renderCompanionAvatar("small")}
+        <span>${escapeHtml(state.companionProfile.name)}</span>
+      </button>
+      <button class="header-safety-button" type="button" data-action="open-emergency">
+        Help
+      </button>
+    </header>
+  `;
+}
+
+function renderOnboarding() {
+  return `
+    <section class="onboarding">
+      <div class="onboarding-hero">
+        ${renderCompanionAvatar("large")}
+        <h1 data-screen-title tabindex="-1">You may walk alone, but you don’t have to feel alone.</h1>
+        <p>Lumi can stay with you during journeys, check in on you, and help you reach someone when you need support.</p>
+      </div>
+
+      <section class="card">
+        <h2>You stay in control.</h2>
+        <p class="section-helper">Choose what is shared, who is contacted, and when Lumi checks in. Optional permissions can be set up later.</p>
+        <div class="two-column">
+          <label class="form-field">
+            Your name
+            <input type="text" value="${escapeHtml(state.userProfile.name)}" data-profile="name" autocomplete="name" />
+          </label>
+          <label class="form-field">
+            Companion name
+            <input type="text" value="${escapeHtml(state.companionProfile.name)}" data-companion="name" />
+          </label>
+        </div>
+        ${renderPermissionExplanation("Location", "Allows journey and last-known-location features when real device permissions are connected.", mockPermissions.location)}
+        ${renderPermissionExplanation("Notifications", "Allows gentle check-ins when the app supports notifications.", mockPermissions.notifications)}
+        <button class="primary-button" type="button" data-action="complete-onboarding">Start with Lumi</button>
+        <p class="helper-message">Trusted contacts can be added now or later from Contacts.</p>
+      </section>
+    </section>
+  `;
+}
+
+function renderHome() {
+  return `
+    <section class="screen home-screen">
+      <section class="hero-greeting">
+        <p class="eyebrow">${getTimeGreeting()}, ${escapeHtml(state.userProfile.name)}.</p>
+        <h1 data-screen-title tabindex="-1">I’m here whenever you need some company.</h1>
+      </section>
+
+      ${renderCompanionGreetingCard()}
+      ${renderEmotionalStateSelector()}
+
+      <section class="quick-grid" aria-label="Quick actions">
+        ${renderQuickAction("stay-with-me", "Stay with me", "I can stay with you for a while.", "quiet")}
+        ${renderQuickAction("journey-setup", "Check my journey", "Set a destination and check-ins.")}
+        ${renderQuickAction("uneasy", "I feel uneasy", "Simplify the screen and show support.")}
+        ${renderQuickAction("open-emergency", "I need help", "Choose urgent support options.")}
+      </section>
+
+      ${renderTesterTools()}
+    </section>
+  `;
+}
+
+function renderCompanionGreetingCard() {
+  return `
+    <section class="companion-card">
+      <div class="companion-card-top">
+        ${renderCompanionAvatar("large")}
+        <div>
+          <p class="eyebrow">${escapeHtml(state.companionProfile.name)}</p>
+          <h2>I’m here with you.</h2>
+          ${renderPresenceIndicator("Staying nearby")}
+        </div>
+      </div>
+      <p class="companion-message">${getHomeCompanionMessage()}</p>
+      <button class="primary-button companion-primary" type="button" data-action="journey-setup">
+        Walk with ${escapeHtml(state.companionProfile.name)}
+      </button>
+    </section>
+  `;
+}
+
+function renderJourneySetup() {
+  return `
+    <section class="screen journey-screen">
+      <section class="section-heading">
+        <p class="eyebrow">Walk with ${escapeHtml(state.companionProfile.name)}</p>
+        <h1 data-screen-title tabindex="-1">Let’s get you there together.</h1>
+      </section>
+
+      <section class="card">
+        <label class="form-field">
+          Destination
+          <input type="text" value="${escapeHtml(state.journeyDraft.destination)}" data-draft="destination" placeholder="Home, station, hotel..." autocomplete="off" />
+        </label>
+
+        <div class="two-column">
+          <label class="form-field">
+            Estimated arrival
+            <select data-draft="minutes">
+              ${["10", "15", "20", "30", "45", "60"].map(function (value) {
+                return `<option value="${value}" ${state.journeyDraft.minutes === value ? "selected" : ""}>${value} minutes</option>`;
+              }).join("")}
+            </select>
+          </label>
+          <label class="form-field">
+            Transport
+            <select data-draft="transportMode">
+              ${["Walking", "Public transport", "Rideshare", "Driving", "Other"].map(renderDraftOption("transportMode")).join("")}
+            </select>
+          </label>
+        </div>
+
+        <label class="form-field">
+          Trusted contact
+          <select data-draft="contactId">
+            <option value="">No contact selected</option>
+            ${state.contacts.map(function (contact) {
+              return `<option value="${contact.id}" ${state.journeyDraft.contactId === contact.id ? "selected" : ""}>${escapeHtml(contact.name)}${contact.isPrimary ? " - primary" : ""}</option>`;
+            }).join("")}
+          </select>
+        </label>
+
+        <label class="toggle-row">
+          <span>
+            <strong>Share journey updates</strong>
+            <small>Demo only until messaging and location integrations are connected.</small>
+          </span>
+          <input type="checkbox" data-draft="shareUpdates" ${state.journeyDraft.shareUpdates ? "checked" : ""} />
+        </label>
+
+        <div class="segmented-control" aria-label="Preferred companion style">
+          ${["Quiet company", "Gentle check-ins", "Chat with me"].map(renderSegment("companionStyle", "data-draft")).join("")}
+        </div>
+
+        <div class="segmented-control checkin-options" aria-label="Check-in frequency">
+          ${[
+            ["none", "No check-ins"],
+            ["5", "5 min"],
+            ["10", "10 min"],
+            ["15", "15 min"],
+            ["smart", "Smart"],
+          ].map(function (option) {
+            return renderSegmentButton("checkInFrequency", option[0], option[1], "data-draft");
+          }).join("")}
+        </div>
+
+        <button class="primary-button" type="button" data-action="start-journey" ${canStartJourney() ? "" : "disabled"}>
+          Start our journey
+        </button>
+        <p class="helper-message">${canStartJourney() ? "Ready when you are." : "Add a destination to begin."}</p>
+      </section>
+    </section>
+  `;
+}
+
+function renderActiveJourney() {
+  const journey = state.activeJourney;
+  const contact = findContact(journey.contactId) || getPrimaryContact();
+  const remainingMs = Math.max(journey.endTime - Date.now(), 0);
+  const progress = getJourneyProgress(journey);
+  const missed = journey.status === "missed-check-in";
+
+  return `
+    <section class="screen active-journey-screen ${missed ? "missed" : ""}">
+      <section class="journey-hero-card">
+        <div class="journey-hero-top">
+          ${renderCompanionAvatar("medium")}
+          <div>
+            <p class="eyebrow">${escapeHtml(state.companionProfile.name)} is with you</p>
+            <h1 data-screen-title tabindex="-1">${escapeHtml(journey.destination)}</h1>
+          </div>
+        </div>
+        <p class="companion-message">${escapeHtml(getJourneyMessage(journey))}</p>
+        <div class="progress-track" aria-label="Journey progress">
+          <span style="width:${progress}%"></span>
+        </div>
+        <div class="journey-stats">
+          <div><strong>${formatDuration(remainingMs)}</strong><span>to go</span></div>
+          <div><strong>${formatClock(journey.endTime)}</strong><span>arrival</span></div>
+          <div><strong>${escapeHtml(journey.transportMode)}</strong><span>mode</span></div>
+        </div>
+      </section>
+
+      ${renderCheckInCard(journey)}
+
+      <section class="card compact-card">
+        <h2>Journey status</h2>
+        <div class="status-list">
+          <p><strong>Status</strong><span>${missed ? "Waiting for your response" : "Journey active"}</span></p>
+          <p><strong>Trusted contact</strong><span>${contact ? escapeHtml(contact.name) : "Not selected"}</span></p>
+          <p><strong>Updates</strong><span>${journey.shareUpdates ? "Prepared in demo mode" : "Not shared"}</span></p>
+        </div>
+      </section>
+
+      <div class="button-stack">
+        <button class="success-button" type="button" data-action="safe-arrival">I’m safe</button>
+        <button class="secondary-button" type="button" data-action="end-journey">End journey</button>
+      </div>
+    </section>
+  `;
+}
+
+function renderCheckInCard(journey) {
+  if (journey.checkInFrequency === "none") {
+    return `
+      <section class="card compact-card">
+        <h2>Check-ins</h2>
+        <p class="section-helper">No check-ins are scheduled for this journey.</p>
+      </section>
+    `;
+  }
+
+  if (journey.status === "missed-check-in") {
+    return `
+      <section class="checkin-card visible-checkin">
+        <h2>${journey.missedPromptStep > 1 ? "I haven’t heard from you." : "Hey, I’m still here."}</h2>
+        <p>${journey.missedPromptStep > 1 ? "What would you like me to do?" : "Tap once to let me know you’re okay."}</p>
+        <div class="large-action-grid">
+          <button type="button" data-action="check-in-response" data-response="ok">I’m okay</button>
+          ${journey.missedPromptStep > 1 ? `
+            <button type="button" data-action="quick-safety" data-type="notify-contact">Notify my contact</button>
+            <button type="button" data-action="open-emergency">Call emergency services</button>
+            <button type="button" data-action="check-in-response" data-response="cancel">Cancel</button>
+          ` : `
+            <button type="button" data-action="missed-check-in" data-step="2">Show support options</button>
+          `}
+        </div>
+      </section>
+    `;
+  }
+
+  return `
+    <section class="checkin-card">
+      <h2>Just checking in. Are you okay?</h2>
+      <div class="large-action-grid">
+        <button type="button" data-action="check-in-response" data-response="ok">I’m okay</button>
+        <button type="button" data-action="check-in-response" data-response="stay">Stay with me</button>
+        <button type="button" data-action="uneasy">I feel uneasy</button>
+        <button type="button" data-action="open-emergency">I need help</button>
+      </div>
+    </section>
+  `;
+}
+
+function renderArrived() {
+  return `
+    <section class="screen arrived-screen">
+      <section class="card arrived-card">
+        ${renderCompanionAvatar("large")}
+        <p class="eyebrow">You’re here safely.</p>
+        <h1 data-screen-title tabindex="-1">You made it.</h1>
+        <p class="companion-message">I’m glad you’re here. No real alert was sent.</p>
+        <div class="feedback-chips" aria-label="Optional journey feedback">
+          ${["Felt calm", "Wanted more check-ins", "Route felt uncomfortable"].map(renderFeedbackChip).join("")}
+        </div>
+        <p class="helper-message" aria-live="polite">${escapeHtml(state.feedbackMessage)}</p>
+        <button class="primary-button" type="button" data-action="plan-another">Walk with ${escapeHtml(state.companionProfile.name)} again</button>
+      </section>
+    </section>
+  `;
+}
+
+function renderUneasyMode() {
+  return `
+    <section class="screen uneasy-screen ${state.preferences.discreetMode ? "discreet" : ""}">
+      <section class="section-heading">
+        <p class="eyebrow">I’m here. You don’t need to type much.</p>
+        <h1 data-screen-title tabindex="-1">${state.preferences.discreetMode ? "Notes" : "What would help right now?"}</h1>
+      </section>
+
+      <label class="toggle-row discreet-toggle">
+        <span>
+          <strong>Discreet mode</strong>
+          <small>Shows a neutral screen while demo safety monitoring remains visible in-app.</small>
+        </span>
+        <input type="checkbox" data-action="discreet-mode" ${state.preferences.discreetMode ? "checked" : ""} />
+      </label>
+
+      <section class="large-choice-panel">
+        <button type="button" data-action="stay-with-me" data-mode="quiet">Stay with me</button>
+        <button type="button" data-action="quick-safety" data-type="share-location">Share my location</button>
+        <button type="button" data-action="quick-safety" data-type="contact-someone">Contact someone</button>
+        <button class="danger-choice" type="button" data-action="open-emergency">Emergency help</button>
+      </section>
+
+      <p class="implementation-note">Location sharing, background monitoring, SMS, calling, and haptics require native permissions or backend services. This prototype only prepares demo actions.</p>
+    </section>
+  `;
+}
+
+function renderStayWithMe() {
+  const quiet = state.stayMode === "quiet";
+
+  return `
+    <section class="screen stay-screen">
+      <section class="stay-hero">
+        <p class="eyebrow">You don’t have to explain everything.</p>
+        <h1 data-screen-title tabindex="-1">I can stay with you for a while.</h1>
+        ${quiet ? renderBreathingVisual() : renderCompanionAvatar("large")}
+        <p class="companion-message">${escapeHtml(groundingMessages[state.stayMessageIndex])}</p>
+      </section>
+
+      <section class="quick-grid">
+        ${renderQuickAction("stay-with-me", "Sit with me quietly", "Soft breathing and minimal words.", "quiet")}
+        ${renderQuickAction("nav", "Talk to me", "Open the Lumi conversation.", "lumi")}
+        <button class="quick-action-card" type="button" data-action="cycle-grounding">
+          <strong>Help me feel grounded</strong>
+          <span>One small prompt at a time.</span>
+        </button>
+        ${renderQuickAction("quick-safety", "Help me contact someone", "Prepare contact options.", "contact-someone")}
+      </section>
+    </section>
+  `;
+}
+
+function renderLumiChat() {
+  return `
+    <section class="screen chat-screen">
+      <section class="section-heading">
+        <p class="eyebrow">${renderPresenceIndicator("Here with you")}</p>
+        <h1 data-screen-title tabindex="-1">${escapeHtml(state.companionProfile.name)}</h1>
+      </section>
+
+      <section class="chat-panel">
+        ${state.chatMessages.map(renderChatMessage).join("")}
+        ${state.activeJourney ? renderJourneyMiniCard() : ""}
+        <div class="typing-indicator" aria-label="${escapeHtml(state.companionProfile.name)} is present"><span></span><span></span><span></span></div>
+      </section>
+
+      <section class="quick-replies" aria-label="Suggested replies">
+        ${["Talk to me", "Stay quiet with me", "How much longer?", "I’m feeling nervous", "Contact my friend", "I’m safe now"].map(function (reply) {
+          return `<button type="button" data-action="chat-reply" data-reply="${escapeHtml(reply)}">${escapeHtml(reply)}</button>`;
+        }).join("")}
+      </section>
+    </section>
+  `;
+}
+
+function renderContacts() {
+  return `
+    <section class="screen contacts-screen">
+      <section class="section-heading">
+        <p class="eyebrow">Trusted contacts</p>
+        <h1 data-screen-title tabindex="-1">Who would you like ${escapeHtml(state.companionProfile.name)} to contact if you need support?</h1>
+      </section>
+
+      <section class="card">
+        <p class="section-helper">Before alerts are enabled, you choose exactly what can be shared: your name, current or last known location when available, destination, journey start time, missed check-in status, and an optional message.</p>
+        <button class="secondary-button" type="button" data-action="show-contact-form">Add trusted contact</button>
+      </section>
+
+      ${state.showContactForm ? renderContactForm() : ""}
+      ${state.contacts.length ? state.contacts.map(renderTrustedContactCard).join("") : renderEmptyState("No trusted contacts yet.", "You can still use Lumi. Contact alerts will stay in demo mode until someone is added.")}
+      <p class="helper-message" aria-live="polite">${escapeHtml(state.contactMessage)}</p>
+    </section>
+  `;
+}
+
+function renderContactForm() {
+  return `
+    <form id="contactForm" class="card form-stack">
+      <input type="hidden" name="id" id="contactId" />
+      <label class="form-field">
+        Name
+        <input name="name" id="contactName" type="text" placeholder="Example: Alex" autocomplete="name" required />
+      </label>
+      <label class="form-field">
+        Phone
+        <input name="phone" id="contactPhone" type="tel" placeholder="Example: 0400 000 000" autocomplete="tel" required />
+      </label>
+      <label class="toggle-row">
+        <span><strong>Journey updates</strong><small>Prepared in demo mode only.</small></span>
+        <input name="journeyUpdates" type="checkbox" checked />
+      </label>
+      <label class="toggle-row">
+        <span><strong>Missed check-ins</strong><small>Can notify this person when real messaging is connected.</small></span>
+        <input name="missedCheckIns" type="checkbox" checked />
+      </label>
+      <label class="toggle-row">
+        <span><strong>Emergency alerts</strong><small>Requires user consent and a real alert service.</small></span>
+        <input name="emergencyAlerts" type="checkbox" />
+      </label>
+      <button class="primary-button" type="button" data-action="save-contact">Save contact</button>
+    </form>
+  `;
+}
+
+function renderTrustedContactCard(contact) {
+  return `
+    <section class="trusted-contact-card">
+      <div>
+        <h2>${escapeHtml(contact.name)}</h2>
+        <p>${escapeHtml(contact.phone)}</p>
+        <p class="pill-row">
+          ${contact.isPrimary ? "<span>Primary</span>" : ""}
+          ${contact.alerts.journeyUpdates ? "<span>Journey updates</span>" : ""}
+          ${contact.alerts.missedCheckIns ? "<span>Missed check-ins</span>" : ""}
+        </p>
+      </div>
+      <div class="contact-actions">
+        <button type="button" data-action="primary-contact" data-id="${contact.id}">Primary</button>
+        <button type="button" data-action="edit-contact" data-id="${contact.id}">Edit</button>
+        <button type="button" data-action="remove-contact" data-id="${contact.id}">Remove</button>
+      </div>
+    </section>
+  `;
+}
+
+function renderSettings() {
+  return `
+    <section class="screen settings-screen">
+      <section class="section-heading">
+        <p class="eyebrow">Settings</p>
+        <h1 data-screen-title tabindex="-1">Make Lumi feel right for you.</h1>
+      </section>
+
+      ${renderSettingsGroup("Companion", `
+        <label class="form-field">Companion name<input type="text" value="${escapeHtml(state.companionProfile.name)}" data-companion="name" /></label>
+        <label class="form-field">Companion voice<select data-companion="voice"><option ${state.companionProfile.voice === "Warm calm voice" ? "selected" : ""}>Warm calm voice</option><option ${state.companionProfile.voice === "Low quiet voice" ? "selected" : ""}>Low quiet voice</option><option ${state.companionProfile.voice === "Voice placeholder off" ? "selected" : ""}>Voice placeholder off</option></select></label>
+        <label class="form-field">Theme<select data-setting="theme"><option value="system" ${state.preferences.theme === "system" ? "selected" : ""}>System</option><option value="light" ${state.preferences.theme === "light" ? "selected" : ""}>Light</option><option value="dark" ${state.preferences.theme === "dark" ? "selected" : ""}>Dark</option></select></label>
+        <label class="toggle-row"><span><strong>Quiet mode</strong><small>Fewer words and softer prompts.</small></span><input type="checkbox" data-setting="quietMode" ${state.preferences.quietMode ? "checked" : ""} /></label>
+        <label class="form-field">Default check-ins<select data-setting="checkInFrequency">${["none", "5", "10", "15", "smart"].map(function (value) { return `<option value="${value}" ${state.preferences.checkInFrequency === value ? "selected" : ""}>${formatCheckInLabel(value)}</option>`; }).join("")}</select></label>
+      `)}
+
+      ${renderSettingsGroup("Safety", `
+        <p class="section-helper">Emergency calling, SMS, live location, background monitoring, and push notifications need native integrations or a backend. This app uses a transparent demo adapter today.</p>
+        <label class="toggle-row"><span><strong>Location sharing</strong><small>Status: ${mockPermissions.location}</small></span><input type="checkbox" disabled /></label>
+        <label class="toggle-row"><span><strong>Discreet mode</strong><small>Neutral interface option.</small></span><input type="checkbox" data-setting="discreetMode" ${state.preferences.discreetMode ? "checked" : ""} /></label>
+        <label class="toggle-row"><span><strong>Instant emergency actions</strong><small>Keep off unless real integrations and consent are configured.</small></span><input type="checkbox" data-setting="instantEmergencyActions" ${state.preferences.instantEmergencyActions ? "checked" : ""} /></label>
+        <button class="secondary-button" type="button" data-action="open-emergency">Test safety flow</button>
+        <p class="helper-message">This is a test. No alert will be sent.</p>
+      `)}
+
+      ${renderSettingsGroup("Accessibility", `
+        <label class="toggle-row"><span><strong>Large text</strong><small>Bigger interface text.</small></span><input type="checkbox" data-setting="largeText" ${state.preferences.largeText ? "checked" : ""} /></label>
+        <label class="toggle-row"><span><strong>High contrast</strong><small>Stronger borders and text.</small></span><input type="checkbox" data-setting="highContrast" ${state.preferences.highContrast ? "checked" : ""} /></label>
+        <label class="toggle-row"><span><strong>Reduced motion</strong><small>Less animation.</small></span><input type="checkbox" data-setting="reducedMotion" ${state.preferences.reducedMotion ? "checked" : ""} /></label>
+        <label class="toggle-row"><span><strong>Haptic feedback</strong><small>Where supported by the browser/device.</small></span><input type="checkbox" data-setting="haptics" ${state.preferences.haptics ? "checked" : ""} /></label>
+      `)}
+
+      ${renderSettingsGroup("Privacy", `
+        <p class="section-helper">Local demo data stays on this device. No account, live monitoring, backend storage, or third-party sharing is connected.</p>
+        ${renderPermissionExplanation("Location permission", "Needed for current or last-known location in a production app.", mockPermissions.location)}
+        ${renderPermissionExplanation("Notification permission", "Needed for check-ins outside the open app.", mockPermissions.notifications)}
+        <button class="secondary-button" type="button" data-action="reset-demo">Delete journey history</button>
+        <button class="secondary-button" type="button" data-action="reset-demo">Delete account data placeholder</button>
+      `)}
+    </section>
+  `;
+}
+
+function renderEmergency() {
+  return `
+    <section class="screen emergency-screen">
+      <section class="emergency-panel">
+        <p class="eyebrow">Emergency support</p>
+        <h1 data-screen-title tabindex="-1">Choose the help you need right now.</h1>
+        <p class="emergency-message" aria-live="assertive">${escapeHtml(state.emergencyMessage)}</p>
+        <p class="demo-banner">Demo mode: no real call, text, alarm, or live location sharing will happen.</p>
+
+        ${state.pendingEmergencyAction ? renderEmergencyConfirmation() : renderEmergencyActions()}
+
+        <button class="secondary-button" type="button" data-action="close-emergency">Cancel</button>
+      </section>
+    </section>
+  `;
+}
+
+function renderEmergencyActions() {
+  return `
+    <div class="emergency-actions">
+      <button type="button" data-action="emergency-action" data-type="call">Call emergency services</button>
+      <button type="button" data-action="emergency-action" data-type="trusted-contact">Contact my trusted person</button>
+      <button type="button" data-action="emergency-action" data-type="location">Share my live location</button>
+      <button type="button" data-action="emergency-action" data-type="alarm">Sound an alarm</button>
+      <button type="button" data-action="emergency-action" data-type="silent">Silent alert</button>
+    </div>
+  `;
+}
+
+function renderEmergencyConfirmation() {
+  const label = getEmergencyLabel(state.pendingEmergencyAction);
+  return `
+    <section class="confirmation-card">
+      <h2>${escapeHtml(label)} now?</h2>
+      <p>Real-world actions require permissions, contact details, native device capability, and user consent. This demo will only show a prepared status.</p>
+      <div class="small-action-row">
+        <button class="danger-button" type="button" data-action="confirm-emergency">Confirm</button>
+        <button class="secondary-button" type="button" data-action="cancel-emergency">Cancel</button>
+      </div>
+    </section>
+  `;
+}
+
+function renderPersistentSafety() {
+  if (state.view === "emergency" || !state.onboardingComplete) {
+    return "";
+  }
+
+  return `
+    <div class="persistent-safety">
+      <span>${escapeHtml(state.safetyStatus)}</span>
+      <button type="button" data-action="open-emergency">Help</button>
+    </div>
+  `;
+}
+
+function renderBottomNav() {
+  if (state.view === "emergency" || !state.onboardingComplete) {
+    return "";
+  }
+
+  const items = [
+    ["home", "Home", "⌂"],
+    ["journey", "Journey", "→"],
+    ["lumi", "Lumi", "•"],
+    ["contacts", "Contacts", "☎"],
+    ["settings", "Settings", "⚙"],
+  ];
+
+  return `
+    <nav class="bottom-nav" aria-label="Main navigation">
+      ${items.map(function (item) {
+        const isActive = state.view === item[0] || (item[0] === "journey" && state.view === "journeyActive");
+        return `
+          <button class="${isActive ? "active" : ""}" type="button" data-action="nav" data-view="${item[0]}" aria-current="${isActive ? "page" : "false"}">
+            <span>${item[2]}</span>
+            ${item[1]}
+          </button>
+        `;
+      }).join("")}
+    </nav>
+  `;
+}
+
+function renderCompanionAvatar(size) {
+  return `
+    <div class="companion-avatar ${size}" aria-hidden="true">
+      <span></span>
+    </div>
+  `;
+}
+
+function renderPresenceIndicator(label) {
+  return `<span class="presence-indicator"><i></i>${escapeHtml(label)}</span>`;
+}
+
+function renderEmotionalStateSelector() {
+  const options = [
+    ["calm", "Calm"],
+    ["nervous", "A little nervous"],
+    ["uneasy", "Uneasy"],
+    ["urgent", "Urgent"],
+  ];
+
+  return `
+    <section class="emotion-card">
+      <p class="field-title">How are you feeling?</p>
+      <div class="emotion-options">
+        ${options.map(function (option) {
+          return `<button class="${state.emotionalState === option[0] ? "selected" : ""}" type="button" data-action="set-emotion" data-emotion="${option[0]}">${option[1]}</button>`;
+        }).join("")}
+      </div>
+    </section>
+  `;
+}
+
+function renderQuickAction(action, title, copy, value) {
+  const data = action === "nav"
+    ? `data-action="nav" data-view="${value}"`
+    : action === "stay-with-me"
+      ? `data-action="stay-with-me" data-mode="${value}"`
+      : action === "quick-safety"
+        ? `data-action="quick-safety" data-type="${value}"`
+        : `data-action="${action}"`;
+
+  return `
+    <button class="quick-action-card" type="button" ${data}>
+      <strong>${escapeHtml(title)}</strong>
+      <span>${escapeHtml(copy)}</span>
+    </button>
+  `;
+}
+
+function renderBreathingVisual() {
+  return `
+    <div class="breathing-visual" aria-hidden="true">
+      <span></span>
+    </div>
+  `;
+}
+
+function renderPermissionExplanation(title, copy, status) {
+  return `
+    <div class="permission-card">
+      <div>
+        <strong>${escapeHtml(title)}</strong>
+        <p>${escapeHtml(copy)}</p>
+      </div>
+      <span>${escapeHtml(status)}</span>
+    </div>
+  `;
+}
+
+function renderEmptyState(title, copy) {
+  return `
+    <section class="empty-state">
+      <h2>${escapeHtml(title)}</h2>
+      <p>${escapeHtml(copy)}</p>
+    </section>
+  `;
+}
+
+function renderSettingsGroup(title, content) {
+  return `
+    <section class="card settings-group">
+      <h2>${escapeHtml(title)}</h2>
+      ${content}
+    </section>
+  `;
+}
+
+function renderDraftOption(key) {
+  return function (value) {
+    return `<option value="${escapeHtml(value)}" ${state.journeyDraft[key] === value ? "selected" : ""}>${escapeHtml(value)}</option>`;
+  };
+}
+
+function renderSegment(key, attr) {
+  return function (value) {
+    return renderSegmentButton(key, value, value, attr);
+  };
+}
+
+function renderSegmentButton(key, value, label, attr) {
+  const selected = state.journeyDraft[key] === value;
+  return `<button class="${selected ? "selected" : ""}" type="button" ${attr}="${key}" value="${escapeHtml(value)}" onclick="this.dispatchEvent(new Event('input', { bubbles: true }))">${escapeHtml(label)}</button>`;
+}
+
+function renderFeedbackChip(label) {
+  return `<button class="feedback-chip" type="button" data-action="save-feedback" data-feedback="${escapeHtml(label)}">${escapeHtml(label)}</button>`;
+}
+
+function renderChatMessage(message) {
+  return `
+    <div class="chat-message ${message.from === "user" ? "user" : "lumi"}">
+      <p>${escapeHtml(message.text)}</p>
+    </div>
+  `;
+}
+
+function renderJourneyMiniCard() {
+  return `
+    <div class="journey-mini-card">
+      <strong>${escapeHtml(state.activeJourney.destination)}</strong>
+      <span>${formatDuration(Math.max(state.activeJourney.endTime - Date.now(), 0))} remaining</span>
+    </div>
+  `;
+}
+
+function renderTesterTools() {
+  return `
+    <details class="tester-tools">
+      <summary>Tester tools</summary>
+      <button class="text-button" type="button" data-action="export-feedback">Copy feedback data</button>
+      <button class="text-button danger-text-button" type="button" data-action="reset-demo">Reset demo data</button>
+      <p class="helper-message" aria-live="polite">${escapeHtml(state.testerMessage)}</p>
+    </details>
+  `;
+}
+
+function startJourney() {
+  if (!canStartJourney()) {
+    return;
+  }
+
+  const now = Date.now();
+  const durationMs = Number(state.journeyDraft.minutes) * 60 * 1000;
+  const primary = getPrimaryContact();
+
+  state.activeJourney = {
+    id: createId(),
+    destination: state.journeyDraft.destination.trim(),
+    transportMode: state.journeyDraft.transportMode,
+    companionStyle: state.journeyDraft.companionStyle,
+    checkInFrequency: state.journeyDraft.checkInFrequency,
+    shareUpdates: Boolean(state.journeyDraft.shareUpdates),
+    contactId: state.journeyDraft.contactId || (primary ? primary.id : ""),
+    startTime: now,
+    endTime: now + durationMs,
+    status: "active",
+    missedPromptStep: 0,
+    lastCheckInAt: now,
+  };
+
+  state.journeyMessage = "I’m with you. Your journey has started.";
+  state.safetyStatus = "Journey active in demo mode. No live location is being shared.";
+  saveActiveJourney();
+  vibrateBriefly();
+  setView("journeyActive");
+  startJourneyTicker();
+}
+
+function endJourney(status) {
+  clearInterval(journeyTimerId);
+  clearInterval(checkInTimerId);
+  state.activeJourney = null;
+  state.safetyStatus = "Demo only. No real emergency messages, calls, or live location sharing are connected.";
+  localStorage.removeItem(STORAGE_KEYS.activeJourney);
+  state.journeyMessage = status === "cancelled" ? "Journey ended. I’m still here if you want company." : "";
+  setView("home");
+}
+
+function confirmArrival() {
+  clearInterval(journeyTimerId);
+  clearInterval(checkInTimerId);
+  state.activeJourney = null;
+  state.emotionalState = "calm";
+  state.safetyStatus = "You’re here safely. No alert was sent.";
+  localStorage.removeItem(STORAGE_KEYS.activeJourney);
+  setView("arrived");
+}
+
+function handleCheckInResponse(response) {
+  if (!state.activeJourney) {
+    return;
+  }
+
+  if (response === "ok" || response === "cancel") {
+    state.activeJourney.status = "active";
+    state.activeJourney.missedPromptStep = 0;
+    state.activeJourney.lastCheckInAt = Date.now();
+    state.journeyMessage = "Thank you. I’m still here with you.";
+    saveActiveJourney();
+    render();
+    return;
+  }
+
+  if (response === "stay") {
+    setView("stay");
+  }
+}
+
+function startJourneyTicker() {
+  clearInterval(journeyTimerId);
+  clearInterval(checkInTimerId);
+
+  if (!state.activeJourney) {
+    return;
+  }
+
+  updateJourneyStatus();
+  journeyTimerId = setInterval(updateJourneyStatus, 1000);
+  checkInTimerId = setInterval(updateCheckInStatus, 5000);
+}
+
+function updateJourneyStatus() {
+  if (!state.activeJourney) {
+    clearInterval(journeyTimerId);
+    return;
+  }
+
+  if (Date.now() >= state.activeJourney.endTime && state.activeJourney.status === "active") {
+    state.activeJourney.status = "missed-check-in";
+    state.activeJourney.missedPromptStep = 1;
+    state.journeyMessage = "Your arrival time has passed. If I don’t hear from you, I’ll check again and show your support options.";
+    saveActiveJourney();
+    render();
+    return;
+  }
+
+  const timerFields = app.querySelectorAll("[data-live-time]");
+  timerFields.forEach(function (field) {
+    field.textContent = formatDuration(Math.max(state.activeJourney.endTime - Date.now(), 0));
+  });
+}
+
+function updateCheckInStatus() {
+  if (!state.activeJourney || state.activeJourney.status !== "active") {
+    return;
+  }
+
+  const intervalMinutes = getCheckInMinutes(state.activeJourney.checkInFrequency);
+
+  if (!intervalMinutes) {
+    return;
+  }
+
+  if (Date.now() - state.activeJourney.lastCheckInAt >= intervalMinutes * 60 * 1000) {
+    state.activeJourney.status = "missed-check-in";
+    state.activeJourney.missedPromptStep = 1;
+    state.journeyMessage = "Just checking in. Are you okay?";
+    saveActiveJourney();
+    render();
+  }
+}
+
+function handleQuickSafety(type) {
+  const messages = {
+    "share-location": "Location sharing is prepared in demo mode. Real sharing needs location permission and a backend or native service.",
+    "contact-someone": "Contact options are ready. No message has been sent.",
+    "notify-contact": "Trusted contact notification is prepared in demo mode. No message has been sent.",
+  };
+
+  state.safetyStatus = messages[type] || "Support options are ready.";
+
+  if (type === "contact-someone" || type === "notify-contact") {
+    setView("contacts");
+    return;
+  }
+
+  render();
+}
+
+function prepareEmergencyAction(type) {
+  state.pendingEmergencyAction = type;
+  state.emergencyMessage = getEmergencyPreparedMessage(type);
+
+  if (state.preferences.instantEmergencyActions) {
+    executeEmergencyAction();
+    return;
+  }
+
+  render();
+}
+
+function executeEmergencyAction() {
+  if (!state.pendingEmergencyAction) {
+    return;
+  }
+
+  const result = safetyActionAdapter(state.pendingEmergencyAction);
+  state.emergencyMessage = result.message;
+  state.safetyStatus = result.message;
+  state.pendingEmergencyAction = null;
+  vibrateBriefly();
+  render();
+}
+
+// Adapter boundary for future native calling, SMS, live location, alarm audio, and backend alert integrations.
+function safetyActionAdapter(type) {
+  const actionLabel = getEmergencyLabel(type);
+  return {
+    id: createId(),
+    type,
+    status: "demo-only",
+    createdAt: Date.now(),
+    message: `${actionLabel} is prepared in demo mode. No real alert, call, SMS, alarm, or location share was completed.`,
+  };
+}
+
+function saveContactFromForm(formData) {
+  const name = String(formData.get("name") || "").trim();
+  const phone = String(formData.get("phone") || "").trim();
+  const id = String(formData.get("id") || "").trim() || createId();
+
+  if (!name || !isValidPhone(phone)) {
+    state.contactMessage = "Please add a name and a valid phone number.";
+    render();
+    return;
+  }
+
+  const existing = findContact(id);
+  const contact = {
+    id,
+    name,
+    phone,
+    isPrimary: existing ? existing.isPrimary : state.contacts.length === 0,
+    alerts: {
+      journeyUpdates: formData.get("journeyUpdates") === "on",
+      missedCheckIns: formData.get("missedCheckIns") === "on",
+      emergencyAlerts: formData.get("emergencyAlerts") === "on",
+    },
+  };
+
+  state.contacts = existing
+    ? state.contacts.map(function (item) { return item.id === id ? contact : item; })
+    : state.contacts.concat(contact);
+
+  state.showContactForm = false;
+  state.contactMessage = `${contact.name} is saved as a trusted contact.`;
+  saveContacts();
+  render();
+}
+
+function fillContactForm(contact) {
+  const form = document.getElementById("contactForm");
+  if (!form) {
+    return;
+  }
+
+  form.elements.id.value = contact.id;
+  form.elements.name.value = contact.name;
+  form.elements.phone.value = contact.phone;
+  form.elements.journeyUpdates.checked = contact.alerts.journeyUpdates;
+  form.elements.missedCheckIns.checked = contact.alerts.missedCheckIns;
+  form.elements.emergencyAlerts.checked = contact.alerts.emergencyAlerts;
+}
+
+function removeContact(id) {
+  state.contacts = state.contacts.filter(function (contact) {
+    return contact.id !== id;
+  });
+
+  if (state.contacts.length && !state.contacts.some(function (contact) { return contact.isPrimary; })) {
+    state.contacts[0].isPrimary = true;
+  }
+
+  state.contactMessage = "Trusted contact removed.";
+  saveContacts();
+  render();
+}
+
+function setPrimaryContact(id) {
+  state.contacts = state.contacts.map(function (contact) {
+    return { ...contact, isPrimary: contact.id === id };
+  });
+  state.contactMessage = "Primary trusted contact updated.";
+  saveContacts();
+  render();
+}
+
+function addChatReply(reply) {
+  state.chatMessages.push({ from: "user", text: reply });
+
+  if (reply === "I’m feeling nervous") {
+    state.chatMessages.push({ from: "lumi", text: "I’m here. You don’t need to type much." });
+    state.emotionalState = "nervous";
+  } else if (reply === "Contact my friend") {
+    state.chatMessages.push({ from: "lumi", text: "I can help you prepare that. No message will be sent without your choice." });
+  } else if (reply === "I’m safe now") {
+    state.chatMessages.push({ from: "lumi", text: "You’re here safely. I’m glad you made it." });
+  } else if (reply === "How much longer?" && state.activeJourney) {
+    state.chatMessages.push({ from: "lumi", text: `About ${formatDuration(Math.max(state.activeJourney.endTime - Date.now(), 0))} to go.` });
+  } else {
+    state.chatMessages.push({ from: "lumi", text: "I’m still here. We can keep talking, or sit quietly for a while." });
+  }
+
+  render();
+}
+
+function saveFeedback(feedback) {
+  let savedFeedback = [];
+
+  try {
+    savedFeedback = JSON.parse(localStorage.getItem(STORAGE_KEYS.feedback) || "[]");
+  } catch (error) {
+    savedFeedback = [];
+  }
+
+  if (!Array.isArray(savedFeedback)) {
+    savedFeedback = [];
+  }
+
+  savedFeedback.push({ feedback, createdAt: Date.now() });
+  localStorage.setItem(STORAGE_KEYS.feedback, JSON.stringify(savedFeedback));
+  state.feedbackMessage = "Thanks. Saved on this device.";
+  render();
+}
+
+function exportFeedback() {
+  const feedbackData = localStorage.getItem(STORAGE_KEYS.feedback) || "[]";
+  const output = formatFeedbackForExport(feedbackData);
+
+  if (navigator.clipboard) {
+    navigator.clipboard.writeText(output).then(function () {
+      state.testerMessage = "Feedback data copied.";
+      render();
+    }).catch(function () {
+      state.testerMessage = output;
+      render();
+    });
+    return;
+  }
+
+  state.testerMessage = output;
+  render();
+}
+
+function resetDemoData() {
+  clearInterval(journeyTimerId);
+  clearInterval(checkInTimerId);
+  Object.values(STORAGE_KEYS).forEach(function (key) {
+    localStorage.removeItem(key);
+  });
+
+  state.view = "home";
+  state.previousView = "home";
+  state.userProfile = { ...defaultUserProfile };
+  state.companionProfile = { ...defaultCompanionProfile };
+  state.preferences = { ...defaultPreferences };
+  state.contacts = [];
+  state.activeJourney = null;
+  state.emotionalState = "calm";
+  state.onboardingComplete = false;
+  resetJourneyDraft();
+  state.contactMessage = "";
+  state.safetyStatus = "Demo only. No real emergency messages, calls, or live location sharing are connected.";
+  state.emergencyMessage = "Choose the help you need right now.";
+  state.pendingEmergencyAction = null;
+  state.feedbackMessage = "";
+  state.testerMessage = "Demo data cleared.";
+  state.showContactForm = false;
+  applyPreferenceClasses();
+  render();
+}
+
+function loadState() {
+  state.userProfile = loadObject(STORAGE_KEYS.userProfile, defaultUserProfile);
+  state.companionProfile = loadObject(STORAGE_KEYS.companionProfile, defaultCompanionProfile);
+  state.preferences = loadObject(STORAGE_KEYS.preferences, defaultPreferences);
+  state.contacts = loadArray(STORAGE_KEYS.contacts).filter(isValidContact);
+  state.onboardingComplete = localStorage.getItem(STORAGE_KEYS.onboarding) === "true";
+
+  const savedJourney = loadObject(STORAGE_KEYS.activeJourney, null);
+  if (isValidJourney(savedJourney)) {
+    state.activeJourney = savedJourney;
+    state.view = "journeyActive";
+    state.safetyStatus = "Journey active in demo mode. No live location is being shared.";
+
+    if (Date.now() >= savedJourney.endTime) {
+      state.activeJourney.status = "missed-check-in";
+      state.activeJourney.missedPromptStep = Math.max(state.activeJourney.missedPromptStep, 1);
+    }
+  }
+}
+
+function loadObject(key, fallback) {
+  try {
+    const saved = localStorage.getItem(key);
+    return saved ? { ...fallback, ...JSON.parse(saved) } : { ...fallback };
+  } catch (error) {
+    localStorage.removeItem(key);
+    return fallback ? { ...fallback } : null;
+  }
+}
+
+function loadArray(key) {
+  try {
+    const saved = JSON.parse(localStorage.getItem(key) || "[]");
+    return Array.isArray(saved) ? saved : [];
+  } catch (error) {
+    localStorage.removeItem(key);
+    return [];
+  }
+}
+
+function saveUserProfile() {
+  localStorage.setItem(STORAGE_KEYS.userProfile, JSON.stringify(state.userProfile));
+}
+
+function saveCompanionProfile() {
+  localStorage.setItem(STORAGE_KEYS.companionProfile, JSON.stringify(state.companionProfile));
+}
+
+function saveContacts() {
+  localStorage.setItem(STORAGE_KEYS.contacts, JSON.stringify(state.contacts));
+}
+
+function savePreferences() {
+  localStorage.setItem(STORAGE_KEYS.preferences, JSON.stringify(state.preferences));
+}
+
+function saveActiveJourney() {
+  localStorage.setItem(STORAGE_KEYS.activeJourney, JSON.stringify(state.activeJourney));
+}
+
+function saveOnboarding() {
+  localStorage.setItem(STORAGE_KEYS.onboarding, "true");
+  saveUserProfile();
+  saveCompanionProfile();
+  savePreferences();
+}
+
+function applyPreferenceClasses() {
+  const theme = getResolvedTheme();
+  app.className = [
+    "app",
+    `theme-${theme}`,
+    `emotion-${state.emotionalState}`,
+    state.preferences.largeText ? "large-text" : "",
+    state.preferences.highContrast ? "high-contrast" : "",
+    state.preferences.reducedMotion ? "reduced-motion" : "",
+  ].filter(Boolean).join(" ");
+}
+
+function renderDraftOnlyState(field) {
+  if (field.type === "checkbox") {
+    state.journeyDraft[field.dataset.draft] = field.checked;
+  }
+}
+
+function updateJourneyStartAvailability() {
+  const button = app.querySelector("[data-action='start-journey']");
+  const message = button?.nextElementSibling;
+
+  if (!button) {
+    return;
+  }
+
+  button.disabled = !canStartJourney();
+
+  if (message) {
+    message.textContent = canStartJourney() ? "Ready when you are." : "Add a destination to begin.";
+  }
+}
+
+function resetJourneyDraft() {
+  state.journeyDraft = {
+    destination: "",
+    minutes: "20",
+    transportMode: "Walking",
+    contactId: getPrimaryContact()?.id || "",
+    shareUpdates: false,
+    companionStyle: state.companionProfile.style,
+    checkInFrequency: state.preferences.checkInFrequency,
+  };
+}
+
+function canStartJourney() {
+  return state.journeyDraft.destination.trim().length > 0;
+}
+
+function findContact(id) {
+  return state.contacts.find(function (contact) {
+    return contact.id === id;
+  });
+}
+
+function getPrimaryContact() {
+  return state.contacts.find(function (contact) {
+    return contact.isPrimary;
+  }) || state.contacts[0] || null;
+}
+
+function isValidContact(contact) {
+  return Boolean(contact && typeof contact.id === "string" && contact.name && isValidPhone(contact.phone));
+}
+
+function isValidJourney(journey) {
+  return Boolean(
+    journey &&
+      typeof journey.destination === "string" &&
+      Number.isFinite(journey.startTime) &&
+      Number.isFinite(journey.endTime) &&
+      ["active", "missed-check-in", "arrived", "cancelled"].includes(journey.status)
+  );
+}
+
+function isValidPhone(phone) {
+  return String(phone).replace(/\D/g, "").length >= 7;
+}
+
+function getHomeCompanionMessage() {
+  if (state.emotionalState === "urgent") {
+    return "Let’s keep this simple. Help options are one tap away.";
+  }
+
+  if (state.emotionalState === "uneasy") {
+    return "You don’t have to explain everything right now. I can stay with you.";
+  }
+
+  if (state.emotionalState === "nervous") {
+    return "Take your time. We can use gentle check-ins or quiet company.";
+  }
+
+  return "You’re not walking alone. I’ll stay with you until you arrive.";
+}
+
+function getJourneyMessage(journey) {
+  if (journey.status === "missed-check-in") {
+    return state.journeyMessage || "I haven’t heard from you. What would you like me to do?";
+  }
+
+  const remainingMinutes = Math.ceil(Math.max(journey.endTime - Date.now(), 0) / 60000);
+
+  if (remainingMinutes <= 2) {
+    return "You’re nearly there. Just a little further. I’m staying with you.";
+  }
+
+  const index = Math.floor((Date.now() - journey.startTime) / 30000) % journeyMessages.length;
+  return journeyMessages[index];
+}
+
+function getJourneyProgress(journey) {
+  const total = journey.endTime - journey.startTime;
+  const elapsed = Date.now() - journey.startTime;
+  return Math.max(5, Math.min(100, Math.round((elapsed / total) * 100)));
+}
+
+function getCheckInMinutes(value) {
+  if (value === "smart") {
+    return 10;
+  }
+
+  if (value === "none") {
+    return 0;
+  }
+
+  return Number(value);
+}
+
+function getEmergencyLabel(type) {
+  const labels = {
+    call: "Call emergency services",
+    "trusted-contact": "Contact my trusted person",
+    location: "Share my live location",
+    alarm: "Sound an alarm",
+    silent: "Silent alert",
+  };
+
+  return labels[type] || "Emergency action";
+}
+
+function getEmergencyPreparedMessage(type) {
+  if (type === "silent") {
+    return "Your alert is being prepared.";
+  }
+
+  return `${getEmergencyLabel(type)} is ready to confirm.`;
+}
+
+function formatDuration(ms) {
+  const totalSeconds = Math.max(Math.ceil(ms / 1000), 0);
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+
+  if (minutes >= 60) {
+    const hours = Math.floor(minutes / 60);
+    const rest = minutes % 60;
+    return `${hours}h ${rest}m`;
+  }
+
+  return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
+}
+
+function formatClock(timestamp) {
+  return new Date(timestamp).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
+
+function formatCheckInLabel(value) {
+  const labels = {
+    none: "No check-ins",
+    "5": "Every 5 minutes",
+    "10": "Every 10 minutes",
+    "15": "Every 15 minutes",
+    smart: "Smart check-ins",
+  };
+
+  return labels[value] || value;
+}
+
+function getResolvedTheme() {
+  if (state.preferences.theme === "light" || state.preferences.theme === "dark") {
+    return state.preferences.theme;
+  }
+
+  if (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) {
+    return "dark";
+  }
+
+  return "light";
+}
+
+function getTimeGreeting() {
+  const hour = new Date().getHours();
+
+  if (hour < 12) {
+    return "Good morning";
+  }
+
+  if (hour < 18) {
+    return "Good afternoon";
+  }
+
+  return "Good evening";
+}
+
+function createId() {
+  if (crypto.randomUUID) {
+    return crypto.randomUUID();
+  }
+
+  return `id-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
+
+function formatFeedbackForExport(feedbackData) {
+  try {
+    return JSON.stringify(JSON.parse(feedbackData), null, 2);
+  } catch (error) {
+    return "[]";
+  }
+}
+
+function vibrateBriefly() {
+  if (state.preferences.haptics && typeof navigator !== "undefined" && "vibrate" in navigator) {
+    navigator.vibrate(35);
+  }
+}
+
+function focusCurrentHeading() {
+  requestAnimationFrame(function () {
+    const heading = app.querySelector("[data-screen-title]");
+
+    if (heading) {
+      heading.focus();
+    }
+  });
+}
+
+function escapeHtml(value) {
+  return String(value)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#039;");
+}
