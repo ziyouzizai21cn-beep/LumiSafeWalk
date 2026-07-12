@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 96" role="img" aria-labelledby="lumiLockupTitle">
+  <title id="lumiLockupTitle">Lumi SafeWalk</title>
+  <defs>
+    <radialGradient id="lumiLockupGlow" cx="42%" cy="34%" r="62%">
+      <stop offset="0" stop-color="#F4F6F8"/>
+      <stop offset="0.45" stop-color="#F4E5A4"/>
+      <stop offset="1" stop-color="#A8E6C1"/>
+    </radialGradient>
+  </defs>
+  <g transform="translate(10 12)">
+    <circle cx="36" cy="36" r="30" fill="url(#lumiLockupGlow)"/>
+    <circle cx="46" cy="25" r="24" fill="#0B1220" opacity="0.95"/>
+    <path d="M19 51c8 9 21 12 32 7 6-3 10-7 13-13-6 17-25 27-42 19C10 59 3 47 4 34c1 7 6 14 15 17Z" fill="#9FC7FF" opacity="0.58"/>
+  </g>
+  <text x="94" y="48" fill="#F4F6F8" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 'Segoe UI', 'Noto Sans', Arial, sans-serif" font-size="36" font-weight="680" letter-spacing="0">Lumi</text>
+  <text x="96" y="71" fill="#C7D0DD" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', 'Noto Sans', Arial, sans-serif" font-size="17" font-weight="520" letter-spacing="0">SafeWalk</text>
+</svg>

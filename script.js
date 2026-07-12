@@ -1,4 +1,7 @@
 const app = document.getElementById("app");
+const splash = document.getElementById("splash");
+const LUMI_MARK_SRC = "assets/brand/lumi-logo.svg";
+const LUMI_SPLASH_KEY = "lumiSplashShown";
 
 const STORAGE_KEYS = {
   userProfile: "lumiUserProfile",
@@ -67,6 +70,17 @@ const translations = {
       noAlertSent: "No alert was sent.",
       changeAnytime: "You can change this anytime.",
       friend: "friend",
+    },
+    brand: {
+      imHere: "I’m here.",
+      readyWhen: "Ready when you are.",
+      headHomeTogether: "Let’s head home together.",
+      welcomeHome: "Welcome home.",
+      nextTime: "I’ll be here next time.",
+      aboutTitle: "About Lumi",
+      aboutCopy: "Lumi is designed to feel like a quiet companion while you walk.",
+      version: "Prototype MVP",
+      tagline: "Walk alone. Never feel alone.",
     },
     language: {
       title: "Choose your language",
@@ -339,6 +353,7 @@ const translations = {
       notificationPermissionCopy: "Needed for check-ins outside the open app.",
       deleteJourney: "Delete journey history",
       deleteAccount: "Delete account data placeholder",
+      aboutLumi: "About Lumi",
     },
     privacy: {
       sharingControl: "You choose what is shared.",
@@ -428,6 +443,17 @@ translations["zh-CN"] = mergeTranslations(translations.en, {
     noAlertSent: "没有发送任何提醒。",
     changeAnytime: "你可以随时更改。",
     friend: "朋友",
+  },
+  brand: {
+    imHere: "我在这里。",
+    readyWhen: "准备好了我们就出发。",
+    headHomeTogether: "我们一起回家。",
+    welcomeHome: "欢迎回家。",
+    nextTime: "下次需要时，我还会在这里。",
+    aboutTitle: "关于 Lumi",
+    aboutCopy: "Lumi 旨在像安静的陪伴者一样，在你走路时陪在身边。",
+    version: "MVP 原型",
+    tagline: "一个人走路，也不必感觉孤单。",
   },
   language: {
     title: "选择语言",
@@ -668,6 +694,7 @@ translations["zh-CN"] = mergeTranslations(translations.en, {
     notificationPermissionCopy: "用于打开应用之外的确认提醒。",
     deleteJourney: "删除行程记录",
     deleteAccount: "删除账户数据占位",
+    aboutLumi: "关于 Lumi",
   },
   privacy: {
     sharingControl: "由你决定分享什么。",
@@ -712,6 +739,17 @@ translations.es = mergeTranslations(translations.en, {
     noAlertSent: "No se envió ninguna alerta.",
     changeAnytime: "Puedes cambiarlo en cualquier momento.",
     friend: "amigo",
+  },
+  brand: {
+    imHere: "Estoy aquí.",
+    readyWhen: "Cuando quieras, nos vamos.",
+    headHomeTogether: "Vamos a casa juntos.",
+    welcomeHome: "Ya estás en casa.",
+    nextTime: "Estaré aquí la próxima vez.",
+    aboutTitle: "Acerca de Lumi",
+    aboutCopy: "Lumi está diseñada para sentirse como una compañía tranquila mientras caminas.",
+    version: "Prototipo MVP",
+    tagline: "Camina a solas. Nunca te sientas a solas.",
   },
   language: { title: "Elige tu idioma", description: "Puedes cambiarlo en cualquier momento.", current: "Idioma actual" },
   onboarding: {
@@ -948,6 +986,7 @@ translations.es = mergeTranslations(translations.en, {
     notificationPermissionCopy: "Necesario para comprobaciones fuera de la app abierta.",
     deleteJourney: "Eliminar historial de trayectos",
     deleteAccount: "Eliminar datos de cuenta (marcador)",
+    aboutLumi: "Acerca de Lumi",
   },
   privacy: {
     sharingControl: "Tú decides qué se comparte.",
@@ -992,6 +1031,17 @@ translations.ja = mergeTranslations(translations.en, {
     noAlertSent: "通知は送信されていません。",
     changeAnytime: "いつでも変更できます。",
     friend: "友だち",
+  },
+  brand: {
+    imHere: "ここにいます。",
+    readyWhen: "準備ができたら出発しましょう。",
+    headHomeTogether: "一緒に帰りましょう。",
+    welcomeHome: "おかえりなさい。",
+    nextTime: "また必要なときに、ここにいます。",
+    aboutTitle: "Lumiについて",
+    aboutCopy: "Lumiは、歩いている間に静かな伴走者のように感じられるよう設計されています。",
+    version: "MVPプロトタイプ",
+    tagline: "ひとりで歩いても、ひとりだと感じなくて大丈夫。",
   },
   language: { title: "言語を選んでください", description: "いつでも変更できます。", current: "現在の言語" },
   onboarding: {
@@ -1228,6 +1278,7 @@ translations.ja = mergeTranslations(translations.en, {
     notificationPermissionCopy: "アプリを開いていないときの確認に必要です。",
     deleteJourney: "移動履歴を削除",
     deleteAccount: "アカウントデータ削除のプレースホルダー",
+    aboutLumi: "Lumiについて",
   },
   privacy: {
     sharingControl: "共有する内容はあなたが決められます。",
@@ -1272,6 +1323,17 @@ translations.ko = mergeTranslations(translations.en, {
     noAlertSent: "알림은 전송되지 않았어요.",
     changeAnytime: "언제든지 변경할 수 있어요.",
     friend: "친구",
+  },
+  brand: {
+    imHere: "여기 있어요.",
+    readyWhen: "준비되면 함께 가요.",
+    headHomeTogether: "같이 집에 가요.",
+    welcomeHome: "집에 잘 왔어요.",
+    nextTime: "다음에도 필요할 때 여기 있을게요.",
+    aboutTitle: "Lumi 소개",
+    aboutCopy: "Lumi는 걸을 때 조용한 동행처럼 느껴지도록 설계됐어요.",
+    version: "MVP 프로토타입",
+    tagline: "혼자 걸어도, 혼자라고 느끼지 않게.",
   },
   language: { title: "언어를 선택하세요", description: "언제든지 변경할 수 있어요.", current: "현재 언어" },
   onboarding: {
@@ -1508,6 +1570,7 @@ translations.ko = mergeTranslations(translations.en, {
     notificationPermissionCopy: "앱을 열지 않았을 때 확인 알림에 필요해요.",
     deleteJourney: "여정 기록 삭제",
     deleteAccount: "계정 데이터 삭제 자리표시자",
+    aboutLumi: "Lumi 소개",
   },
   privacy: {
     sharingControl: "무엇을 공유할지는 사용자가 선택해요.",
@@ -1998,6 +2061,7 @@ const state = {
   feedbackMessage: "",
   testerMessage: "",
   showContactForm: false,
+  showAboutLumi: false,
 };
 
 let journeyTimerId;
@@ -2008,6 +2072,7 @@ let audioContext;
 loadState();
 applyPreferenceClasses();
 render();
+initSplashScreen();
 startJourneyTicker();
 initVoiceLoading();
 
@@ -2263,6 +2328,11 @@ app.addEventListener("click", function (event) {
   if (actionName === "reset-demo") {
     resetDemoData();
   }
+
+  if (actionName === "toggle-about-lumi") {
+    state.showAboutLumi = !state.showAboutLumi;
+    render();
+  }
 });
 
 app.addEventListener("input", function (event) {
@@ -2371,6 +2441,41 @@ function render() {
     ${renderPersistentSafety()}
     ${renderBottomNav()}
   `;
+}
+
+function initSplashScreen() {
+  if (!splash || shouldSkipSplash()) {
+    return;
+  }
+
+  try {
+    if (sessionStorage.getItem(LUMI_SPLASH_KEY) === "true") {
+      return;
+    }
+    sessionStorage.setItem(LUMI_SPLASH_KEY, "true");
+  } catch (error) {
+    return;
+  }
+
+  const reducedMotion = shouldReduceMotion();
+  splash.innerHTML = `
+    <div class="splash-content">
+      <img src="${LUMI_MARK_SRC}" alt="" aria-hidden="true" />
+      <strong>Lumi</strong>
+      <span>${escapeHtml(t("brand.tagline"))}</span>
+    </div>
+  `;
+  splash.classList.add("visible");
+  splash.classList.toggle("reduced", reducedMotion);
+
+  window.setTimeout(function () {
+    splash.classList.remove("visible");
+    splash.innerHTML = "";
+  }, reducedMotion ? 720 : 1180);
+}
+
+function shouldSkipSplash() {
+  return Boolean(state.activeJourney || state.view === "emergency" || state.view === "uneasy" || state.emotionalState === "urgent" || state.emotionalState === "uneasy");
 }
 
 function renderCurrentView() {
@@ -2901,6 +3006,7 @@ function renderLumiChat() {
   return `
     <section class="screen chat-screen">
       <section class="section-heading">
+        ${renderLumiMark({ size: "medium", state: getAvatarState(), alt: state.companionProfile.name })}
         <p class="eyebrow">${renderPresenceIndicator(t("chat.here"))}</p>
         <h1 data-screen-title tabindex="-1">${escapeHtml(state.companionProfile.name)}</h1>
       </section>
@@ -2998,6 +3104,8 @@ function renderSettings() {
         <h1 data-screen-title tabindex="-1">${escapeHtml(t("settings.heading"))}</h1>
       </section>
 
+      ${renderAboutLumiSettings()}
+
       ${renderLanguageSettings()}
 
       ${renderSettingsGroup(t("settings.companion"), `
@@ -3036,6 +3144,21 @@ function renderSettings() {
       `)}
     </section>
   `;
+}
+
+function renderAboutLumiSettings() {
+  return renderSettingsGroup(t("settings.aboutLumi"), `
+    <div class="about-lumi-brand">
+      ${renderLumiMark({ size: "medium", state: "idle", alt: "Lumi" })}
+      <div>
+        <strong>Lumi SafeWalk</strong>
+        <span>${escapeHtml(t("brand.tagline"))}</span>
+        <small>${escapeHtml(t("brand.version"))}</small>
+      </div>
+    </div>
+    <button class="text-button about-lumi-button" type="button" data-action="toggle-about-lumi">${escapeHtml(t("brand.aboutTitle"))}</button>
+    ${state.showAboutLumi ? `<p class="section-helper about-lumi-copy">${escapeHtml(t("brand.aboutCopy"))}</p>` : ""}
+  `);
 }
 
 function renderLanguageSettings() {
@@ -3191,12 +3314,21 @@ function renderBottomNav() {
   `;
 }
 
-function renderCompanionAvatar(size, avatarState = getAvatarState()) {
+function renderLumiMark(options = {}) {
+  const size = options.size || "medium";
+  const markState = options.state || getAvatarState();
+  const alt = options.alt === undefined ? "" : options.alt;
+  const label = alt ? `alt="${escapeHtml(alt)}"` : `alt="" aria-hidden="true"`;
+
   return `
-    <div class="companion-avatar ${size} avatar-${avatarState}" aria-hidden="true">
-      <span></span>
+    <div class="companion-avatar ${size} avatar-${markState}">
+      <img src="${LUMI_MARK_SRC}" ${label} loading="eager" decoding="async" />
     </div>
   `;
+}
+
+function renderCompanionAvatar(size, avatarState = getAvatarState()) {
+  return renderLumiMark({ size, state: avatarState });
 }
 
 function renderPresenceIndicator(label) {
@@ -3243,7 +3375,7 @@ function renderQuickAction(action, title, copy, value) {
 function renderBreathingVisual() {
   return `
     <div class="breathing-visual" aria-hidden="true">
-      <span></span>
+      <span><img src="${LUMI_MARK_SRC}" alt="" aria-hidden="true" /></span>
     </div>
   `;
 }
@@ -3724,6 +3856,7 @@ function resetDemoData() {
   state.feedbackMessage = "";
   state.testerMessage = t("tester.cleared");
   state.showContactForm = false;
+  state.showAboutLumi = false;
   saveLanguage();
   applyPreferenceClasses();
   render();
@@ -4179,6 +4312,13 @@ function applyPreferenceClasses() {
     state.preferences.highContrast ? "high-contrast" : "",
     state.preferences.reducedMotion ? "reduced-motion" : "",
   ].filter(Boolean).join(" ");
+}
+
+function shouldReduceMotion() {
+  return Boolean(
+    state.preferences.reducedMotion ||
+      (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches)
+  );
 }
 
 function renderDraftOnlyState(field) {

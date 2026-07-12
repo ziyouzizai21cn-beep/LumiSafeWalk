@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180" role="img" aria-labelledby="lumiAppleIconTitle">
+  <title id="lumiAppleIconTitle">Lumi app icon</title>
+  <rect width="180" height="180" rx="42" fill="#0B1220"/>
+  <circle cx="90" cy="90" r="54" fill="#F4E5A4" opacity="0.16"/>
+  <circle cx="84" cy="91" r="48" fill="#F4E5A4"/>
+  <circle cx="101" cy="72" r="39" fill="#0B1220"/>
+  <path d="M56 118c14 15 37 20 56 10 10-5 17-13 22-24-10 30-43 47-73 34-23-10-36-31-34-55 2 13 12 27 29 35Z" fill="#9FC7FF" opacity="0.62"/>
+</svg>

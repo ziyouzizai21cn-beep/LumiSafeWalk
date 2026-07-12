@@ -1,17 +1,14 @@
 <div align="center">
 
+<img src="assets/brand/lumi-lockup-horizontal.svg" width="280" alt="Lumi SafeWalk">
+
 # 🌙 Lumi SafeWalk
 
 ### Walk alone. Never feel alone.
 
 A calm companion experience designed to help people feel safer, supported, and less alone while walking.
 
-![MVP](https://img.shields.io/badge/status-MVP-9FC7FF?style=for-the-badge)
-![HTML](https://img.shields.io/badge/HTML-5-EA7A57?style=for-the-badge)
-![CSS](https://img.shields.io/badge/CSS-3-7AA7FF?style=for-the-badge)
-![JavaScript](https://img.shields.io/badge/JavaScript-ES6-F7D774?style=for-the-badge)
-![Multilingual](https://img.shields.io/badge/multilingual-5_languages-B7BFFF?style=for-the-badge)
-![Privacy First](https://img.shields.io/badge/privacy--first-prototype-A8E6C1?style=for-the-badge)
+**MVP** · **HTML** · **CSS** · **JavaScript** · **Multilingual** · **Privacy-first prototype**
 
 </div>
 

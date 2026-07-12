@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-labelledby="lumiLogoTitle">
+  <title id="lumiLogoTitle">Lumi moonlight companion mark</title>
+  <defs>
+    <radialGradient id="lumiLogoGlow" cx="42%" cy="34%" r="62%">
+      <stop offset="0" stop-color="#F4F6F8"/>
+      <stop offset="0.45" stop-color="#F4E5A4"/>
+      <stop offset="1" stop-color="#A8E6C1"/>
+    </radialGradient>
+  </defs>
+  <circle cx="64" cy="64" r="42" fill="url(#lumiLogoGlow)"/>
+  <circle cx="77" cy="49" r="35" fill="#0B1220" opacity="0.94"/>
+  <path d="M40 86c10 13 29 18 45 10 8-4 14-10 18-18-8 24-35 38-59 27-18-8-29-25-28-44 2 10 10 20 24 25Z" fill="#9FC7FF" opacity="0.58"/>
+</svg>
